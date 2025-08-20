@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">点击助手</string>
+    <string name="app_title">无障碍点击助手</string>
+    <string name="input_hint">请输入点击指令</string>
+    <string name="edit_text_hint">例如：点击 500 800 或 点击文本 确定</string>
+    <string name="button_execute">执行点击</string>
+    <string name="button_open_accessibility">打开无障碍设置</string>
+    <string name="status_waiting">等待输入指令...</string>
+    <string name="status_success">点击执行成功</string>
+    <string name="status_error_format">指令格式错误，请使用：点击 X Y</string>
+    <string name="status_error_service">无障碍服务未启用，请先开启服务</string>
+    <string name="accessibility_service_description">用于执行屏幕点击操作的无障碍服务</string>
+</resources>
