@@ -100,6 +100,17 @@ class MainActivity : Activity() {
             return
         }
 
+        // 检查是否是增强版文本点击命令
+        if (command.startsWith("增强点击") || command.startsWith("enhanced click")) {
+            val textToClick = command.replace(Regex("^(增强点击|enhanced click)\\s+"), "")
+            if (textToClick.isNotEmpty()) {
+                val success = accessibilityService.enhancedClickByText(textToClick)
+                showStatus(if (success) "增强点击成功: $textToClick" else "增强点击失败: $textToClick")
+                editTextCommand.setText("")
+                return
+            }
+        }
+        
         // 检查是否是文本点击命令
         if (command.startsWith("点击文本") || command.startsWith("click text")) {
             val textToClick = command.replace(Regex("^(点击文本|click text)\\s+"), "")
@@ -111,10 +122,68 @@ class MainActivity : Activity() {
             }
         }
         
+        // 点击测试命令
+        if (command.startsWith("测试点击") || command.startsWith("test click")) {
+            val parts = command.split("\\s+".toRegex())
+            if (parts.size >= 3) {
+                try {
+                    val x = parts[1].toFloat()
+                    val y = parts[2].toFloat()
+                    val success = accessibilityService.testClick(x, y)
+                    showStatus(if (success) "点击测试启动成功: ($x, $y)\n请查看Logcat日志了解详细结果" else "点击测试启动失败: ($x, $y)")
+                    editTextCommand.setText("")
+                    return
+                } catch (e: NumberFormatException) {
+                    showStatus("坐标格式错误，请使用：测试点击 X Y")
+                    editTextCommand.setText("")
+                    return
+                }
+            } else {
+                showStatus("格式错误，请使用：测试点击 X Y")
+                editTextCommand.setText("")
+                return
+            }
+        }
+        
+        // 简单点击命令（绕过反检测）
+        if (command.startsWith("简单点击") || command.startsWith("simple click")) {
+            val parts = command.split("\\s+".toRegex())
+            if (parts.size >= 3) {
+                try {
+                    val x = parts[1].toFloat()
+                    val y = parts[2].toFloat()
+                    val success = accessibilityService.simpleClick(x, y)
+                    showStatus(if (success) "简单点击启动成功: ($x, $y)" else "简单点击启动失败: ($x, $y)")
+                    editTextCommand.setText("")
+                    return
+                } catch (e: NumberFormatException) {
+                    showStatus("坐标格式错误，请使用：简单点击 X Y")
+                    editTextCommand.setText("")
+                    return
+                }
+            }
+        }
+        
+        // 当前屏幕调试命令
+        if (command == "当前屏幕" || command == "current screen" || command == "屏幕信息") {
+            val screenInfo = accessibilityService.debugCurrentScreen()
+            showStatus(screenInfo)
+            editTextCommand.setText("")
+            return
+        }
+        
         // 调试命令：列出所有文本
-        if (command == "调试文本" || command == "debug text") {
+        if (command == "调试文本" || command == "debug text" || command == "查看文本") {
             val allTexts = accessibilityService.debugListAllTexts()
-            showStatus("找到 ${allTexts.size} 个文本元素，详情请查看日志")
+            if (allTexts.isNotEmpty()) {
+                // 显示前5个文本元素作为预览
+                val preview = allTexts.take(5).joinToString("\n") { 
+                    it.replace("  ", "").take(100) + if (it.length > 100) "..." else ""
+                }
+                showStatus("找到 ${allTexts.size} 个文本/可点击元素\n预览:\n$preview\n\n详情请查看Logcat日志")
+            } else {
+                showStatus("未找到任何文本元素，请检查无障碍服务是否正确配置")
+            }
             editTextCommand.setText("")
             return
         }

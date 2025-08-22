@@ -49,19 +49,71 @@ class MyAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * 简化版点击测试（用于诊断）
+     * @param x 点击的X坐标
+     * @param y 点击的Y坐标
+     */
+    fun testClick(x: Float, y: Float): Boolean {
+        Log.d(TAG, "=== 点击测试开始 ===")
+        Log.d(TAG, "目标坐标: ($x, $y)")
+        Log.d(TAG, "Android版本: ${android.os.Build.VERSION.SDK_INT}")
+        Log.d(TAG, "服务实例: ${if (instance != null) "正常" else "NULL"}")
+        
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N) {
+            Log.e(TAG, "❌ Android版本过低 (需要API 24+)，当前: ${android.os.Build.VERSION.SDK_INT}")
+            return false
+        }
+        
+        try {
+            val path = Path()
+            path.moveTo(x, y)
+            
+            val gestureBuilder = GestureDescription.Builder()
+            val strokeDescription = GestureDescription.StrokeDescription(path, 0, 100)
+            gestureBuilder.addStroke(strokeDescription)
+            
+            val gesture = gestureBuilder.build()
+            Log.d(TAG, "手势创建成功")
+            
+            val result = dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    super.onCompleted(gestureDescription)
+                    Log.d(TAG, "✅ 点击测试完成: ($x, $y)")
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    super.onCancelled(gestureDescription)
+                    Log.e(TAG, "❌ 点击测试被取消: ($x, $y)")
+                }
+            }, null)
+            
+            Log.d(TAG, "dispatchGesture返回: $result")
+            Log.d(TAG, "=== 点击测试结束 ===")
+            return result
+            
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ 点击测试异常", e)
+            return false
+        }
+    }
+
+    /**
      * 执行点击操作（带反检测功能）
      * @param x 点击的X坐标
      * @param y 点击的Y坐标
      * @param useAntiDetection 是否使用反检测功能
      */
     fun click(x: Float, y: Float, useAntiDetection: Boolean = true) {
+        Log.d(TAG, "=== 开始执行点击操作 ===")
+        Log.d(TAG, "目标坐标: ($x, $y), 反检测: $useAntiDetection")
+        
         if (!antiDetectionManager.shouldExecuteOperation()) {
-            Log.d(TAG, "操作被反检测机制阻止")
+            Log.w(TAG, "❌ 操作被反检测机制阻止")
             return
         }
         
         if (antiDetectionManager.needsCooldown()) {
-            Log.d(TAG, "当前处于冷却期，跳过操作")
+            Log.w(TAG, "❌ 当前处于冷却期，跳过操作")
             return
         }
         
@@ -113,7 +165,52 @@ class MyAccessibilityService : AccessibilityService() {
                 Log.e(TAG, "点击执行失败: ($finalX, $finalY)")
             }
         } else {
-            Log.e(TAG, "Android版本过低，不支持手势操作")
+            Log.e(TAG, "❌ Android版本过低，不支持手势操作 (需要API 24+)，当前: ${android.os.Build.VERSION.SDK_INT}")
+        }
+    }
+
+    /**
+     * 简单点击（绕过反检测机制，用于测试）
+     * @param x 点击的X坐标
+     * @param y 点击的Y坐标
+     */
+    fun simpleClick(x: Float, y: Float): Boolean {
+        Log.d(TAG, "=== 执行简单点击 ===")
+        Log.d(TAG, "坐标: ($x, $y)")
+        
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            try {
+                val path = Path()
+                path.moveTo(x, y)
+                
+                val gestureBuilder = GestureDescription.Builder()
+                val strokeDescription = GestureDescription.StrokeDescription(path, 0, 100)
+                gestureBuilder.addStroke(strokeDescription)
+                
+                val gesture = gestureBuilder.build()
+                
+                val result = dispatchGesture(gesture, object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        super.onCompleted(gestureDescription)
+                        Log.d(TAG, "✅ 简单点击完成: ($x, $y)")
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        super.onCancelled(gestureDescription)
+                        Log.e(TAG, "❌ 简单点击被取消: ($x, $y)")
+                    }
+                }, null)
+                
+                Log.d(TAG, "简单点击结果: $result")
+                return result
+                
+            } catch (e: Exception) {
+                Log.e(TAG, "❌ 简单点击异常", e)
+                return false
+            }
+        } else {
+            Log.e(TAG, "❌ Android版本过低，不支持手势操作")
+            return false
         }
     }
 
@@ -230,54 +327,124 @@ class MyAccessibilityService : AccessibilityService() {
      * @param timeout 查找超时时间（毫秒）
      */
     fun clickByText(text: String, exactMatch: Boolean = false, timeout: Long = 3000): Boolean {
-        Log.d(TAG, "开始查找文本: '$text', 精确匹配: $exactMatch")
+        Log.d(TAG, "开始查找文本: '$text', 精确匹配: $exactMatch, 超时: ${timeout}ms")
         
         val startTime = System.currentTimeMillis()
+        var attemptCount = 0
         
         // 重试机制，因为有些元素可能需要时间加载
         while (System.currentTimeMillis() - startTime < timeout) {
+            attemptCount++
             val rootNode = rootInActiveWindow
-            if (rootNode != null) {
-                val targetNodes = findNodesByText(rootNode, text, exactMatch)
+            
+            if (rootNode == null) {
+                Log.w(TAG, "第${attemptCount}次尝试：无法获取根节点")
+                Thread.sleep(500)
+                continue
+            }
+            
+            Log.d(TAG, "第${attemptCount}次尝试查找文本: '$text'")
+            
+            var targetNodes: List<AccessibilityNodeInfo>? = null
+            try {
+                targetNodes = findNodesByText(rootNode, text, exactMatch)
+                
+                Log.d(TAG, "找到 ${targetNodes.size} 个匹配的节点")
+                
+                // 详细显示每个找到的节点
+                targetNodes.forEachIndexed { index, node ->
+                    val bounds = android.graphics.Rect()
+                    node.getBoundsInScreen(bounds)
+                    Log.d(TAG, "节点$index: text='${node.text ?: ""}', desc='${node.contentDescription ?: ""}', clickable=${node.isClickable}, visible=${node.isVisibleToUser}, enabled=${node.isEnabled}, bounds=$bounds, class=${node.className}")
+                }
                 
                 if (targetNodes.isNotEmpty()) {
-                    // 优先选择可点击的节点
-                    val clickableNode = targetNodes.find { it.isClickable }
-                    val selectedNode = clickableNode ?: targetNodes[0]
+                    // 改进的节点选择策略：优先考虑边界有效性
+                    val validNodes = targetNodes.filter { node ->
+                        val bounds = android.graphics.Rect()
+                        node.getBoundsInScreen(bounds)
+                        !bounds.isEmpty && bounds.width() > 0 && bounds.height() > 0
+                    }
+                    
+                    if (validNodes.isEmpty()) {
+                        Log.w(TAG, "所有匹配节点都没有有效边界")
+                        targetNodes.forEach { node ->
+                            try {
+                                node.recycle()
+                            } catch (e: Exception) {
+                                Log.w(TAG, "回收无效节点时出错: ${e.message}")
+                            }
+                        }
+                        rootNode.recycle()
+                        Thread.sleep(200)
+                        continue
+                    }
+                    
+                    // 优先选择可点击且可见的节点
+                    val bestNode = validNodes.find { it.isClickable && it.isVisibleToUser && it.isEnabled } 
+                        ?: validNodes.find { it.isClickable && it.isEnabled } 
+                        ?: validNodes.find { it.isClickable }
+                        ?: validNodes.find { it.isVisibleToUser && it.isEnabled }
+                        ?: validNodes[0]
                     
                     val rect = android.graphics.Rect()
-                    selectedNode.getBoundsInScreen(rect)
+                    bestNode.getBoundsInScreen(rect)
                     
                     val centerX = rect.centerX().toFloat()
                     val centerY = rect.centerY().toFloat()
                     
-                    Log.d(TAG, "找到目标文本: '$text', 节点信息: clickable=${selectedNode.isClickable}, bounds=$rect")
+                    Log.d(TAG, "选中节点: text='${bestNode.text ?: ""}', desc='${bestNode.contentDescription ?: ""}', clickable=${bestNode.isClickable}, visible=${bestNode.isVisibleToUser}, enabled=${bestNode.isEnabled}, bounds=$rect, class=${bestNode.className}")
+                    
+                    // 检查边界是否有效
+                    if (rect.isEmpty || centerX <= 0 || centerY <= 0) {
+                        Log.w(TAG, "节点边界无效: $rect")
+                        rootNode.recycle()
+                        Thread.sleep(200)
+                        continue
+                    }
                     
                     // 如果节点不可点击，尝试点击父节点
-                    if (!selectedNode.isClickable) {
-                        val clickableParent = findClickableParent(selectedNode)
+                    if (!bestNode.isClickable) {
+                        val clickableParent = findClickableParent(bestNode)
                         if (clickableParent != null) {
                             val parentRect = android.graphics.Rect()
                             clickableParent.getBoundsInScreen(parentRect)
                             click(parentRect.centerX().toFloat(), parentRect.centerY().toFloat())
-                            Log.d(TAG, "通过父节点点击文本: $text")
+                            Log.d(TAG, "通过父节点点击文本: $text at (${parentRect.centerX()}, ${parentRect.centerY()})")
+                            
+                            // 只回收根节点，子节点会自动回收
+                            rootNode.recycle()
                             return true
                         }
                     }
                     
                     click(centerX, centerY)
                     Log.d(TAG, "通过文本点击成功: $text at ($centerX, $centerY)")
+                    
+                    // 只回收根节点，子节点会自动回收
+                    rootNode.recycle()
                     return true
                 }
                 
-                rootNode.recycle()
+            } catch (e: Exception) {
+                Log.e(TAG, "查找文本时发生异常", e)
+            } finally {
+                // 只回收根节点，避免重复回收问题
+                try {
+                    rootNode.recycle()
+                } catch (e: Exception) {
+                    Log.w(TAG, "回收根节点时出错", e)
+                }
             }
             
             // 短暂等待后重试
             Thread.sleep(200)
         }
         
-        Log.w(TAG, "未找到包含文本的元素: $text (超时 ${timeout}ms)")
+        Log.w(TAG, "未找到包含文本的元素: '$text' (尝试${attemptCount}次，超时 ${timeout}ms)")
+        // 失败时自动执行调试
+        Log.d(TAG, "执行调试信息收集...")
+        debugListAllTexts()
         return false
     }
 
@@ -312,11 +479,10 @@ class MyAccessibilityService : AccessibilityService() {
             for (i in 0 until node.childCount) {
                 val childNode = node.getChild(i)
                 if (childNode != null) {
-                    try {
-                        result.addAll(findNodesByText(childNode, text, exactMatch))
-                    } finally {
-                        childNode.recycle()
-                    }
+                    val childResults = findNodesByText(childNode, text, exactMatch)
+                    result.addAll(childResults)
+                    // 不在这里回收子节点，因为它们可能被添加到了result中
+                    // 子节点的回收由调用者负责
                 }
             }
         } catch (e: Exception) {
@@ -479,27 +645,48 @@ class MyAccessibilityService : AccessibilityService() {
      * 调试功能：列出屏幕上所有可见的文本
      */
     fun debugListAllTexts(): List<String> {
-        val rootNode = rootInActiveWindow ?: return emptyList()
+        val rootNode = rootInActiveWindow
+        if (rootNode == null) {
+            Log.e(TAG, "无法获取根节点，可能无障碍服务未正确配置")
+            return emptyList()
+        }
+        
         val allTexts = mutableListOf<String>()
         
-        fun collectTexts(node: AccessibilityNodeInfo) {
+        fun collectTexts(node: AccessibilityNodeInfo, depth: Int = 0) {
             try {
                 val nodeText = node.text?.toString()
                 val contentDesc = node.contentDescription?.toString()
                 val className = node.className?.toString() ?: ""
+                val packageName = node.packageName?.toString() ?: ""
+                val bounds = android.graphics.Rect()
+                node.getBoundsInScreen(bounds)
+                
+                val indent = "  ".repeat(depth)
                 
                 if (!nodeText.isNullOrEmpty()) {
-                    allTexts.add("Text: '$nodeText' (clickable=${node.isClickable}, class=$className)")
+                    val info = "${indent}Text: '$nodeText' (clickable=${node.isClickable}, enabled=${node.isEnabled}, visible=${node.isVisibleToUser}, bounds=$bounds, class=$className, package=$packageName)"
+                    allTexts.add(info)
+                    Log.d(TAG, info)
                 }
-                if (!contentDesc.isNullOrEmpty()) {
-                    allTexts.add("Desc: '$contentDesc' (clickable=${node.isClickable}, class=$className)")
+                if (!contentDesc.isNullOrEmpty() && contentDesc != nodeText) {
+                    val info = "${indent}Desc: '$contentDesc' (clickable=${node.isClickable}, enabled=${node.isEnabled}, visible=${node.isVisibleToUser}, bounds=$bounds, class=$className, package=$packageName)"
+                    allTexts.add(info)
+                    Log.d(TAG, info)
+                }
+                
+                // 即使没有文本也记录重要的可点击元素
+                if (nodeText.isNullOrEmpty() && contentDesc.isNullOrEmpty() && node.isClickable) {
+                    val info = "${indent}Clickable: (no text) (clickable=${node.isClickable}, enabled=${node.isEnabled}, visible=${node.isVisibleToUser}, bounds=$bounds, class=$className, package=$packageName)"
+                    allTexts.add(info)
+                    Log.d(TAG, info)
                 }
                 
                 for (i in 0 until node.childCount) {
                     val childNode = node.getChild(i)
                     if (childNode != null) {
                         try {
-                            collectTexts(childNode)
+                            collectTexts(childNode, depth + 1)
                         } finally {
                             childNode.recycle()
                         }
@@ -510,15 +697,61 @@ class MyAccessibilityService : AccessibilityService() {
             }
         }
         
+        Log.d(TAG, "开始收集屏幕文本信息...")
         collectTexts(rootNode)
         rootNode.recycle()
         
-        Log.d(TAG, "屏幕上找到 ${allTexts.size} 个文本元素")
-        allTexts.forEach { Log.d(TAG, it) }
+        Log.d(TAG, "屏幕上找到 ${allTexts.size} 个文本/可点击元素")
         
         return allTexts
     }
     
+    /**
+     * 增强版文本点击（针对应用内复杂情况）
+     */
+    fun enhancedClickByText(text: String): Boolean {
+        Log.d(TAG, "增强版文本点击: $text")
+        
+        // 策略1: 标准点击
+        if (clickByText(text, exactMatch = false, timeout = 2000)) {
+            Log.d(TAG, "标准点击成功")
+            return true
+        }
+        
+        // 策略2: 精确匹配
+        if (clickByText(text, exactMatch = true, timeout = 1000)) {
+            Log.d(TAG, "精确匹配成功")
+            return true
+        }
+        
+        // 策略3: 等待界面稳定后重试
+        Thread.sleep(1000)
+        if (clickByText(text, exactMatch = false, timeout = 2000)) {
+            Log.d(TAG, "等待后点击成功")
+            return true
+        }
+        
+        // 策略4: 尝试滚动后查找
+        Log.d(TAG, "尝试滚动后查找")
+        scrollDown()
+        Thread.sleep(500)
+        if (clickByText(text, exactMatch = false, timeout = 2000)) {
+            Log.d(TAG, "滚动后点击成功")
+            return true
+        }
+        
+        // 策略5: 向上滚动查找
+        scrollUp()
+        Thread.sleep(500)
+        if (clickByText(text, exactMatch = false, timeout = 2000)) {
+            Log.d(TAG, "向上滚动后点击成功")
+            return true
+        }
+        
+        Log.w(TAG, "所有增强策略都失败了: $text")
+        return false
+    }
+
     /**
      * 智能点击文本（多种策略）
      */
@@ -580,6 +813,75 @@ class MyAccessibilityService : AccessibilityService() {
      */
     fun isTrajectoryDisplayEnabled(): Boolean {
         return showTrajectory
+    }
+    
+    /**
+     * 应用内点击测试 - 显示当前屏幕信息
+     */
+    fun debugCurrentScreen(): String {
+        val rootNode = rootInActiveWindow
+        if (rootNode == null) {
+            return "❌ 无法获取当前屏幕信息 - rootInActiveWindow为null"
+        }
+        
+        val info = StringBuilder()
+        info.appendLine("=== 当前屏幕信息 ===")
+        info.appendLine("包名: ${rootNode.packageName}")
+        info.appendLine("类名: ${rootNode.className}")
+        
+        val bounds = android.graphics.Rect()
+        rootNode.getBoundsInScreen(bounds)
+        info.appendLine("屏幕边界: $bounds")
+        
+        // 统计节点数量
+        var totalNodes = 0
+        var textNodes = 0
+        var clickableNodes = 0
+        val recentTexts = mutableListOf<String>()
+        
+        fun analyzeNode(node: AccessibilityNodeInfo, depth: Int = 0) {
+            if (depth > 10) return // 防止过深递归
+            
+            try {
+                totalNodes++
+                val nodeText = node.text?.toString()
+                val contentDesc = node.contentDescription?.toString()
+                
+                if (!nodeText.isNullOrEmpty() || !contentDesc.isNullOrEmpty()) {
+                    textNodes++
+                    val displayText = nodeText ?: contentDesc ?: ""
+                    if (displayText.length <= 20 && recentTexts.size < 10) {
+                        recentTexts.add("'$displayText'")
+                    }
+                }
+                
+                if (node.isClickable) {
+                    clickableNodes++
+                }
+                
+                for (i in 0 until node.childCount) {
+                    val child = node.getChild(i)
+                    if (child != null) {
+                        analyzeNode(child, depth + 1)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "分析节点时出错", e)
+            }
+        }
+        
+        analyzeNode(rootNode)
+        
+        info.appendLine("节点统计: 总计=$totalNodes, 文本=$textNodes, 可点击=$clickableNodes")
+        if (recentTexts.isNotEmpty()) {
+            info.appendLine("最近文本: ${recentTexts.joinToString(", ")}")
+        }
+        
+        rootNode.recycle()
+        
+        val result = info.toString()
+        Log.d(TAG, result)
+        return result
     }
     
     /**

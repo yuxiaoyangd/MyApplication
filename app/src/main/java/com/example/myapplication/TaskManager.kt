@@ -175,7 +175,9 @@ class TaskManager private constructor() {
             } else {
                 // 今天的指定时间
                 val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                timeFormat.parse("$todayStr ${task.executeTime}")?.time ?: return false
+                val fullTimeStr = "$todayStr ${task.executeTime}"
+                val fullTimeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                fullTimeFormat.parse(fullTimeStr)?.time ?: return false
             }
             
             // 检查是否在执行时间窗口内（允许30秒误差）
